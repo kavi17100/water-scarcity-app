@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Water Scarcity Predictor</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, sans-serif;
+      background: #eaf4fb;
+      min-height: 100vh;
+      padding: 32px 16px;
+    }
+    h1 { text-align: center; font-size: 22px; font-weight: 600; color: #1a3c5e; margin-bottom: 6px; }
+    .subtitle { text-align: center; font-size: 13px; color: #5a7a99; margin-bottom: 28px; }
+    .card {
+      background: white; border-radius: 14px; padding: 24px;
+      max-width: 780px; margin: 0 auto 20px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.07);
+    }
+    .card-title {
+      font-size: 14px; font-weight: 600; color: #1a3c5e;
+      margin-bottom: 16px; padding-bottom: 10px;
+      border-bottom: 1px solid #e8f0f7;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .day-badge {
+      background: #2b7fc4; color: white;
+      border-radius: 20px; padding: 2px 10px;
+      font-size: 12px; font-weight: 600;
+    }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .field label {
+      display: block; font-size: 11px; color: #5a7a99;
+      margin-bottom: 3px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.3px;
+    }
+    .field input {
+      width: 100%; padding: 8px 10px;
+      border: 1px solid #cde0f0; border-radius: 8px;
+      font-size: 14px; outline: none; transition: border 0.2s; color: #1a3c5e;
+    }
+    .field input:focus { border-color: #2b7fc4; }
+    .field .unit { font-size: 11px; color: #aac4dc; margin-top: 2px; }
+    .tabs {
+      display: flex; gap: 8px; max-width: 780px;
+      margin: 0 auto 20px; flex-wrap: wrap;
+    }
+    .tab {
+      padding: 8px 16px; border-radius: 20px; border: 1px solid #cde0f0;
+      background: white; color: #5a7a99; font-size: 13px; cursor: pointer;
+      transition: all 0.2s;
+    }
+    .tab.active { background: #2b7fc4; color: white; border-color: #2b7fc4; }
+    .btn-row { display: flex; gap: 12px; max-width: 780px; margin: 0 auto; }
+    button {
+      flex: 1; padding: 14px; background: #2b7fc4; color: white;
+      border: none; border-radius: 10px; font-size: 15px;
+      font-weight: 600; cursor: pointer; transition: background 0.2s;
+    }
+    button:hover { background: #1e6aaa; }
+    button:disabled { background: #9bb8d0; cursor: not-allowed; }
+    button.secondary {
+      background: white; color: #2b7fc4;
+      border: 1px solid #2b7fc4; flex: 0 0 auto; padding: 14px 20px;
+    }
+    button.secondary:hover { background: #eaf4fb; }
+    #result-box {
+      max-width: 780px; margin: 24px auto 0; padding: 28px;
+      background: white; border-radius: 14px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.07);
+      display: none; text-align: center;
+    }
+    #result-box.error { border-left: 4px solid #e05252; }
+    #result-title { font-size: 13px; color: #5a7a99; margin-bottom: 8px; }
+    #result-value { font-size: 52px; font-weight: 700; color: #2b7fc4; }
+    #result-unit { font-size: 14px; color: #5a7a99; margin-top: 4px; }
+    #result-label {
+      display: inline-block; margin-top: 14px;
+      padding: 6px 20px; border-radius: 20px;
+      font-size: 13px; font-weight: 600;
+    }
+    #result-box.error #result-value { font-size: 15px; color: #e05252; }
+    .copy-row {
+      display: flex; gap: 8px; align-items: center;
+      margin-top: 10px; justify-content: center;
+    }
+    .copy-btn {
+      font-size: 12px; padding: 4px 12px; background: white;
+      border: 1px solid #cde0f0; border-radius: 6px;
+      color: #5a7a99; cursor: pointer; flex: none;
+    }
+  </style>
+</head>
+<body>
+
+<h1>💧 Water Scarcity Predictor</h1>
+<p class="subtitle">Enter 7 days of real sensor readings to predict water level</p>
+
+<!-- Day tabs -->
+<div class="tabs" id="tabs"></div>
+
+<!-- Day cards -->
+<div id="days-container"></div>
+
+<div class="btn-row">
+  <button class="secondary" onclick="fillSample()">Load sample</button>
+  <button id="predict-btn" onclick="predict()">Predict Water Level</button>
+</div>
+
+<div id="result-box">
+  <div id="result-title">Predicted Water Level</div>
+  <div id="result-value">—</div>
+  <div id="result-unit">meters</div>
+  <div id="result-label"></div>
+</div>
+
+<script>
+// ── Normalization ranges from your training data ──
+const RANGES = {
+  Rainfall:       { min: 0,       max: 53 },
+  Groundwater:    { min: -5.31875,max: 76.9999 },
+  Discharge:      { min: 0,       max: 24582.98 },
+  month:          { min: 1,       max: 12 },
+  day_of_year:    { min: 1,       max: 366 },
+};
+
+// Lag ranges same as base feature
+RANGES.rain_lag1 = RANGES.Rainfall;
+RANGES.rain_lag3 = RANGES.Rainfall;
+RANGES.rain_lag7 = RANGES.Rainfall;
+RANGES.discharge_lag1 = RANGES.Discharge;
+RANGES.discharge_lag3 = RANGES.Discharge;
+RANGES.discharge_lag7 = RANGES.Discharge;
+
+const FIELDS = [
+  { key: "Rainfall",       label: "Rainfall",        unit: "mm",      placeholder: "0 – 53" },
+  { key: "Groundwater",    label: "Groundwater",      unit: "m",       placeholder: "-5.3 – 77" },
+  { key: "Discharge",      label: "Discharge",        unit: "m³/sec",  placeholder: "0 – 24583" },
+  { key: "rain_lag1",      label: "Rainfall (1d ago)",unit: "mm",      placeholder: "0 – 53" },
+  { key: "rain_lag3",      label: "Rainfall (3d ago)",unit: "mm",      placeholder: "0 – 53" },
+  { key: "rain_lag7",      label: "Rainfall (7d ago)",unit: "mm",      placeholder: "0 – 53" },
+  { key: "discharge_lag1", label: "Discharge (1d ago)",unit:"m³/sec",  placeholder: "0 – 24583" },
+  { key: "discharge_lag3", label: "Discharge (3d ago)",unit:"m³/sec",  placeholder: "0 – 24583" },
+  { key: "discharge_lag7", label: "Discharge (7d ago)",unit:"m³/sec",  placeholder: "0 – 24583" },
+  { key: "month",          label: "Month",            unit: "1–12",    placeholder: "e.g. 3" },
+  { key: "day_of_year",    label: "Day of year",      unit: "1–366",   placeholder: "e.g. 90" },
+];
+
+// Sample real-world values
+const SAMPLE = [
+  [0, 31.2, 7.3,  0,    0,    0,    7.1,  6.0,  7.5,  2, 55],
+  [0, 31.3, 7.67, 0,    0,    0,    7.3,  7.2,  7.4,  2, 56],
+  [0, 31.2, 8.0,  0,    0,    0,    7.67, 7.1,  6.9,  2, 57],
+  [0, 31.2, 7.82, 0,    0,    0,    8.0,  7.3,  6.77, 2, 58],
+  [0, 31.6, 7.72, 0,    0,    0,    7.82, 7.67, 5.97, 2, 59],
+  [0, 31.1, 7.49, 0,    0,    0,    7.72, 8.0,  7.25, 2, 60],
+  [0, 32.2, 7.2,  0,    0,    0,    7.49, 7.82, 7.18, 2, 61],
+];
+
+function normalize(value, key) {
+  const r = RANGES[key];
+  if (r.max === r.min) return 0;
+  return (value - r.min) / (r.max - r.min);
+}
+
+// Build tabs
+const tabsEl = document.getElementById("tabs");
+const container = document.getElementById("days-container");
+let activeDay = 0;
+
+for (let d = 0; d < 7; d++) {
+  // Tab
+  const tab = document.createElement("button");
+  tab.className = "tab" + (d === 0 ? " active" : "");
+  tab.textContent = `Day ${d + 1}`;
+  tab.onclick = () => switchDay(d);
+  tabsEl.appendChild(tab);
+
+  // Card
+  const card = document.createElement("div");
+  card.className = "card";
+  card.id = `day-card-${d}`;
+  card.style.display = d === 0 ? "block" : "none";
+
+  let html = `<div class="card-title"><span class="day-badge">Day ${d+1}</span> Sensor readings</div><div class="grid">`;
+  FIELDS.forEach(f => {
+    html += `
+      <div class="field">
+        <label>${f.label}</label>
+        <input type="number" id="d${d}_${f.key}" placeholder="${f.placeholder}" step="any"/>
+        <div class="unit">${f.unit}</div>
+      </div>`;
+  });
+  html += `</div>`;
+  card.innerHTML = html;
+  container.appendChild(card);
+}
+
+function switchDay(d) {
+  document.querySelectorAll(".tab").forEach((t, i) => t.classList.toggle("active", i === d));
+  document.querySelectorAll(".card").forEach((c, i) => c.style.display = i === d ? "block" : "none");
+  activeDay = d;
+}
+
+function fillSample() {
+  for (let d = 0; d < 7; d++) {
+    FIELDS.forEach((f, i) => {
+      document.getElementById(`d${d}_${f.key}`).value = SAMPLE[d][i];
+    });
+  }
+}
+
+async function predict() {
+  const btn = document.getElementById("predict-btn");
+  const timesteps = [];
+
+  for (let d = 0; d < 7; d++) {
+    const features = [];
+    for (const f of FIELDS) {
+      const raw = parseFloat(document.getElementById(`d${d}_${f.key}`).value);
+      if (isNaN(raw)) {
+        showResult(`Day ${d+1}: "${f.label}" is empty`, true);
+        switchDay(d);
+        return;
+      }
+      features.push(normalize(raw, f.key));
+    }
+    timesteps.push({ features });
+  }
+
+  btn.disabled = true;
+  btn.textContent = "Predicting...";
+
+  try {
+    const response = await fetch("http://127.0.0.1:8000/predict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ timesteps })
+    });
+
+    if (!response.ok) throw new Error(`Server error: ${response.status}`);
+
+    const data = await response.json();
+    showPrediction(parseFloat(data.prediction));
+
+  } catch (err) {
+    if (err.message.includes("Failed to fetch")) {
+      showResult("Cannot reach backend. Is uvicorn running on port 8000?", true);
+    } else {
+      showResult(err.message, true);
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Predict Water Level";
+  }
+}
+
+function showPrediction(meters) {
+  const box = document.getElementById("result-box");
+  box.style.display = "block";
+  box.classList.remove("error");
+  document.getElementById("result-value").textContent = meters.toFixed(2);
+  document.getElementById("result-unit").textContent = "meters";
+
+  const label = document.getElementById("result-label");
+  if (meters < 2) {
+    label.textContent = "⚠️ Low water level — High scarcity risk";
+    label.style.background = "#fff0f0";
+    label.style.color = "#c0392b";
+  } else if (meters < 5) {
+    label.textContent = "✅ Normal water level — Low scarcity risk";
+    label.style.background = "#f0fff4";
+    label.style.color = "#1e7e34";
+  } else {
+    label.textContent = "💧 High water level — No scarcity risk";
+    label.style.background = "#e8f4fd";
+    label.style.color = "#1a5276";
+  }
+}
+
+function showResult(message, isError) {
+  const box = document.getElementById("result-box");
+  box.style.display = "block";
+  box.classList.toggle("error", isError);
+  document.getElementById("result-value").textContent = message;
+  document.getElementById("result-unit").textContent = "";
+  document.getElementById("result-label").textContent = "";
+}
+</script>
+</body>
+</html>
