@@ -92,8 +92,7 @@ python app.py
 
 ## 👨‍💻 Author
 
-Kunal Rawat,Mansha suhag,Anay agarwal,Kashvi arora
-BSc Data Science & AI
+Kunal Rawat
 
 ---
 
